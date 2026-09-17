@@ -179,5 +179,65 @@
     "opportunityScoreAtSurface": 79,
     "trendDirectionPredicted": "UNKNOWN",
     "trendChecks": []
+  },
+  {
+    "opportunityId": "bfsi::global-embedded-finance-market",
+    "reportTitle": "Global Embedded Finance Market Size, Share & Forecast, 2026-2035",
+    "vertical": "BFSI",
+    "marketKeyword": "global embedded finance market",
+    "strategicPillar": "Technology Disruption",
+    "verdict": "PENDING",
+    "surfacedAt": "2026-09-17T11:48:59.697Z",
+    "opportunityScoreAtSurface": 71,
+    "trendDirectionPredicted": "UNKNOWN",
+    "trendChecks": []
+  },
+  {
+    "opportunityId": "it-telecom::global-data-center-infrastructure-market",
+    "reportTitle": "Global Data Center Infrastructure Market Size, Share & Forecast, 2026-2035",
+    "vertical": "IT & Telecom",
+    "marketKeyword": "global data center infrastructure market",
+    "strategicPillar": "Investment Surge",
+    "verdict": "PENDING",
+    "surfacedAt": "2026-09-17T11:48:59.697Z",
+    "opportunityScoreAtSurface": 71,
+    "trendDirectionPredicted": "UNKNOWN",
+    "trendChecks": []
+  },
+  {
+    "opportunityId": "automotive::global-vehicle-electrification-market",
+    "reportTitle": "Global Vehicle Electrification Market Size, Share & Forecast, 2026-2035",
+    "vertical": "Automotive",
+    "marketKeyword": "global vehicle electrification market",
+    "strategicPillar": "Technology Disruption",
+    "verdict": "PENDING",
+    "surfacedAt": "2026-09-17T11:48:59.697Z",
+    "opportunityScoreAtSurface": 70,
+    "trendDirectionPredicted": "UNKNOWN",
+    "trendChecks": []
+  },
+  {
+    "opportunityId": "retail-e-commerce::global-e-commerce-logistics-market",
+    "reportTitle": "Global E-commerce Logistics Market Size, Share & Forecast, 2026-2035",
+    "vertical": "Retail & E-Commerce",
+    "marketKeyword": "global e-commerce logistics market",
+    "strategicPillar": "Technology Disruption",
+    "verdict": "PENDING",
+    "surfacedAt": "2026-09-17T11:48:59.697Z",
+    "opportunityScoreAtSurface": 70,
+    "trendDirectionPredicted": "UNKNOWN",
+    "trendChecks": []
+  },
+  {
+    "opportunityId": "aerospace::global-unmanned-aerial-systems-market",
+    "reportTitle": "Global Unmanned Aerial Systems Market Size, Share & Forecast, 2026-2035",
+    "vertical": "Aerospace",
+    "marketKeyword": "global unmanned aerial systems market",
+    "strategicPillar": "Emerging Application",
+    "verdict": "PENDING",
+    "surfacedAt": "2026-09-17T11:48:59.697Z",
+    "opportunityScoreAtSurface": 68,
+    "trendDirectionPredicted": "UNKNOWN",
+    "trendChecks": []
   }
 ]
