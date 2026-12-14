@@ -503,13 +503,11 @@ const fromDate = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString().split(
         .map((item: any) => ({
           title: item.title || "",
           link: item.url || "",
-          pubDate: item.publishedAt || new Date().toISOString(),
+          pubDate: item.publishedAt,
           description: (item.description || item.content || "").slice(0, 700),
           sourceName: item.source?.name || "NewsAPI",
-          timestamp: item.publishedAt
-            ? new Date(item.publishedAt).getTime()
-            : Date.now(),
-        }));
+          timestamp: Date.parse(item.publishedAt),
+        })).filter((a: RSSArticle) => Number.isFinite(a.timestamp) && a.timestamp <= Date.now());
 
       allArticles.push(...articles);
       successCount++;
@@ -689,7 +687,7 @@ app.get("/api/rss", async (_, res) => {
 
 app.post("/api/intelligence/run", async (req, res) => {
   try {
-    const { articles, watchlistTitles, previousMemory } = req.body;
+    const { watchlistTitles, previousMemory } = req.body;
 
     // ── Phase 0: Ingestion — single request-triggered, in-process fan-out ──
     // Promise.allSettled isolates per-source failure: one connector down can
@@ -726,9 +724,7 @@ app.post("/api/intelligence/run", async (req, res) => {
     // ── Local zero-LLM keyword gate, watchlist hand-off, adapter merge ─────
     // All assembly logic lives in the pure, tested `assembleCombinedSignals`
     // helper (Task 8.1). SAM lookups are injected so the quota gate is honoured.
-    const bodyArticles = Array.isArray(articles) ? articles : [];
-    const pipelineArticles =
-      rssArticles.length > 0 ? rssArticles : bodyArticles;
+    const pipelineArticles = rssArticles;
     const rejectedCount = settled.filter((s) => s.status === "rejected").length;
 
     const assembled = await assembleCombinedSignals({
@@ -743,6 +739,10 @@ app.post("/api/intelligence/run", async (req, res) => {
       samLookup: fetchSamNoticeById,
     });
     const combinedSignals = assembled.combinedSignals;
+    if (!pipelineArticles.length && !combinedSignals.length) {
+      res.status(503).json({ error: "No live sources returned usable evidence. Please retry later." });
+      return;
+    }
 
     // ── Observability: distinguish PARTIAL SUCCESS from TOTAL FAILURE ──────
     if (assembled.status === "TOTAL_FAILURE") {
@@ -913,9 +913,13 @@ app.post("/api/intelligence/run", async (req, res) => {
       })
       .catch((err) => console.warn('[Ledger] Trend sweep failed (non-fatal):', err));
 
-    res.json(state);
+    res.json({ ...state, newsFeed: pipelineArticles });
   } catch (error) {
     console.error(error);
+    if (error instanceof Error && error.name === 'EvidenceError') {
+      res.status(502).json({ error: error.message });
+      return;
+    }
 
     res.status(500).json({
       error: "Intelligence pipeline failed. Please try again.",
@@ -1082,7 +1086,7 @@ app.post("/api/help/explain", aiLimiter, async (req, res) => {
 
 // ---------- STATIC FRONTEND ----------
 
-app.use(express.static("dist"));
+app.use("/assets", express.static(path.join("dist", "assets")));
 
 app.get("*", (_, res) => {
   res.sendFile("index.html", {

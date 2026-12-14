@@ -113,7 +113,10 @@ export default function OpportunityDetail() {
 
   const downloadBrief = () => {
     if (!brief || !s) return;
-    const blob = new Blob([brief], { type: 'text/plain' });
+    const citation = s.sourceArticleUrl && s.sourceArticleTimestamp
+      ? ['Primary source', s.sourceArticleTitle, s.sourceName, new Date(s.sourceArticleTimestamp).toISOString().slice(0, 10), s.sourceArticleUrl].join('\n')
+      : '';
+    const blob = new Blob([brief, '\n\n', citation], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -272,7 +275,8 @@ export default function OpportunityDetail() {
               {s.sourceArticleUrl && (
                 <a href={s.sourceArticleUrl} target="_blank" rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 mt-1 text-slate-600 hover:text-[#D62828] transition-colors text-[10px] uppercase tracking-tighter">
-                  <ExternalLink size={10} /> Source
+                  <ExternalLink size={10} /> {s.sourceName || 'Source'}
+                  {s.sourceArticleTimestamp && ' · ' + new Date(s.sourceArticleTimestamp).toISOString().slice(0, 10)}
                 </a>
               )}
             </div>

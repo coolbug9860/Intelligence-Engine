@@ -141,7 +141,7 @@ export const KNOWLEDGE_BASE: HelpEntry[] = [
     title: 'trendScore',
     symbols: ['trendScore', 'trendDirection'],
     aliases: ['trend', 'google trends', 'trend score', 'trend direction'],
-    body: 'trendScore and trendDirection (RISING / STABLE / DECLINING / UNKNOWN) come from trendsService (Google Trends) in post-pipeline enrichment. They influence the verdict via actionScore, not opportunityScore. Trends frequently fail on Render (Google blocks datacenter IPs → UNKNOWN); this is expected and non-fatal. Only DECLINING blocks PUBLISH; UNKNOWN does not.',
+    body: 'trendScore and trendDirection come from Google Trends. Real readings update the search component of opportunityScore. RISING or STABLE interest with a positive score is required for PUBLISH NOW. UNKNOWN cannot qualify. DECLINING leads to PASS.',
     sourceDoc: 'AI_CONTEXT/PIPELINE_MAP.md',
   },
   {
@@ -170,7 +170,7 @@ export const KNOWLEDGE_BASE: HelpEntry[] = [
     title: 'PUBLISH NOW',
     symbols: ['PUBLISH NOW', 'actionVerdict'],
     aliases: ['publish', 'publish now', 'commission now', 'green light'],
-    body: 'PUBLISH NOW is the strongest commissioning verdict from actionClassificationEngine. Gate: whitespace ∈ {CONFIRMED_GAP, PARTIAL_COVERAGE} AND opportunityScore ≥ 68 (PUBLISH_SCORE_THRESHOLD). Trend UNKNOWN does NOT block it — only DECLINING does. PUBLISH NOW items are sorted to surface first.',
+    body: 'PUBLISH NOW requires an opportunity score of at least 68 by default (PUBLISH_SCORE_THRESHOLD), CONFIRMED_GAP or PARTIAL_COVERAGE, and a positive Google Trends score with RISING or STABLE interest. Missing demand or competitor evidence leaves the topic on MONITOR unless a PASS rule applies.',
     sourceDoc: 'AI_CONTEXT/KAISO_RULES.md',
   },
   {
@@ -197,7 +197,7 @@ export const KNOWLEDGE_BASE: HelpEntry[] = [
     title: 'whiteSpaceStatus values',
     symbols: ['whiteSpaceStatus', 'CONFIRMED_GAP', 'PARTIAL_COVERAGE', 'COMMODITISED', 'UNKNOWN'],
     aliases: ['confirmed gap', 'partial coverage', 'commoditised', 'whitespace status'],
-    body: 'whiteSpaceStatus classifies live competitor coverage: CONFIRMED_GAP (0 competitor domains, green), PARTIAL_COVERAGE (1–2, yellow), then RED for crowded (3–6) and COMMODITISED (≥7). UNKNOWN means the check could not run (no Tavily credential, provider failure, or budget exhausted). CONFIRMED_GAP/PARTIAL_COVERAGE are required for PUBLISH NOW; COMMODITISED forces PASS.',
+    body: 'whiteSpaceStatus uses at least three distinct relevant domains. CONFIRMED_GAP means low observed competition (0 to 2 competing domains), PARTIAL_COVERAGE means 3 to 5, and COMMODITISED means 6 or more. UNKNOWN means coverage was insufficient or unavailable.',
     sourceDoc: 'AI_CONTEXT/PIPELINE_MAP.md',
   },
 
@@ -266,7 +266,7 @@ export const KNOWLEDGE_BASE: HelpEntry[] = [
     title: 'Stage 1 — AI Signal Extraction',
     symbols: ['analyzeNews'],
     aliases: ['signal extraction', 'gemini analyze', 'stage 1', 'where suggestions come from'],
-    body: 'Stage 1 is geminiService.analyzeNews: it turns articles + EDGAR signals into 8–10 scored ReportSuggestion[]. It stratifies inputs (≤5 articles/vertical, ≤3 EDGAR/vertical), builds a prompt with 4-layer novelty suppression from memory, and uses gemini-2.5-flash (temp 0.2, thinkingBudget 6144). A floor-8 assertion returns [] if fewer than 8 come back.',
+    body: 'Stage 1 uses geminiService.analyzeNews to suggest up to ten reports. A recommendation must cite a dated source from the current input. The server restores its original title, URL, publisher and date. A short list is valid.',
     sourceDoc: 'AI_CONTEXT/PIPELINE_MAP.md',
   },
   {
@@ -284,7 +284,7 @@ export const KNOWLEDGE_BASE: HelpEntry[] = [
     title: 'Stage 3 — Deduplication',
     symbols: ['deduplicateSuggestions', 'deduplicationEngine'],
     aliases: ['dedup', 'deduplication', 'remove duplicates'],
-    body: 'deduplicationEngine.deduplicateSuggestions merges near-duplicate opportunities and keeps the stronger one (by opportunityScore, then credibility). Similar if same cluster+pillar with ≥0.55 title overlap, OR same vertical with ≥0.75 keyword overlap. The "Emerging Markets" fallback cluster never matches itself. Warns if fewer than 8 survive.',
+    body: 'deduplicationEngine.deduplicateSuggestions merges near-duplicate opportunities and keeps the stronger one (by opportunityScore, then credibility). Similar if same cluster+pillar with ≥0.55 title overlap, OR same vertical with ≥0.75 keyword overlap. The "Emerging Markets" fallback cluster never matches itself. Warns when deduplication reduces the list to fewer than eight.',
     sourceDoc: 'AI_CONTEXT/PIPELINE_MAP.md',
   },
   {
@@ -423,7 +423,7 @@ export const KNOWLEDGE_BASE: HelpEntry[] = [
     title: 'Live Signal Feed',
     symbols: ['fetchAllFeeds'],
     aliases: ['signal feed', 'live feed', 'news feed', 'left panel'],
-    body: 'The Live Signal Feed is the left-hand display of incoming articles. The client populates it via GET /api/rss (rssService.fetchAllFeeds is a thin wrapper). This display is separate from the real ingestion that feeds the pipeline, which runs server-side in server.ts.',
+    body: 'The Live Signal Feed is the left-hand display of incoming articles. The server returns live news with the research results. Other connectors can still supply evidence when news is unavailable.',
     sourceDoc: 'AI_CONTEXT/PIPELINE_MAP.md',
   },
   {

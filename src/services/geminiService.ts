@@ -1,3 +1,4 @@
+import { EvidenceError, resolveEvidence, usableSource } from './evidence';
 import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
 import { ReportSuggestion, RSSArticle, EDGARSignal } from "../types";
 import { prepareArticles } from "./articlePreparation";
@@ -535,10 +536,15 @@ export async function analyzeNews(
 ): Promise<ReportSuggestion[]> {
   if (!articles.length && !edgarSignals.length) return [];
 
-  const cleanedArticles = prepareArticles(articles);
+  const cleanedArticles = prepareArticles(articles)
+    .filter(a => usableSource(a))
+    .map((a, i) => ({ ...a, evidenceId: 'A' + i }));
 
   // Prepare EDGAR signals as a clean array for the prompt
   const rawEdgar = edgarSignals.map((s) => ({
+    title: s.title,
+    timestamp: Date.parse(s.filingDate),
+    source: s.companyName,
     company: s.companyName,
     filingType: s.filingType,
     filingDate: s.filingDate,
@@ -546,7 +552,7 @@ export async function analyzeNews(
     keyword: s.matchedKeyword,
     excerpt: s.excerpt,
     url: s.url,
-  }));
+  })).filter(s => usableSource(s));
 
   // Stratified cap: max 3 signals per vertical, 42 total max
   // Prevents prompt overflow when EDGAR returns large result sets
@@ -568,7 +574,11 @@ export async function analyzeNews(
       edgarByVertical[signal.vertical].push(signal);
     }
   }
-  const cleanedEdgar = Object.values(edgarByVertical).flat().slice(0, MAX_EDGAR_TOTAL);
+  const cleanedEdgar = Object.values(edgarByVertical).flat().slice(0, MAX_EDGAR_TOTAL)
+    .map((s, i) => ({ ...s, evidenceId: 'F' + i }));
+  if (!cleanedArticles.length && !cleanedEdgar.length) {
+    throw new EvidenceError('No usable dated evidence remained after source filtering.');
+  }
   console.log(`[EDGAR] Sending ${cleanedEdgar.length} signals to Gemini (capped from ${rawEdgar.length})`);
 
   console.log(
@@ -683,7 +693,7 @@ export async function analyzeNews(
 
     if (suppress.length) {
       lines.push('');
-      lines.push('STRONGLY AVOID RESURFACING — these were surfaced within 14 days. Only include if the supporting evidence is a new signal published within the last 7 days that is materially different from prior evidence. Aim for 10 opportunities but never fewer than 8, and never pad the list by recycling a suppressed theme just to reach a count. A genuinely new angle backed by fresh evidence always beats resurfacing:');
+      lines.push('STRONGLY AVOID RESURFACING — these were surfaced within 14 days. Only include if the supporting evidence is a new signal published within the last 7 days that is materially different from prior evidence. Never pad the list by recycling a suppressed theme just to reach a count. A genuinely new angle backed by fresh evidence always beats resurfacing:');
       suppress.forEach(o => {
         const daysAgo = Math.round((nowMs - new Date(o.generatedAt).getTime()) / DAY_MS);
         lines.push(`  - ${o.reportTitle} [${o.vertical}] — ${daysAgo}d ago`);
@@ -722,13 +732,13 @@ export async function analyzeNews(
     if (usedAnchors.length) {
       lines.push('');
       lines.push('ABSOLUTE RULE — ANCHOR REUSE PROHIBITED:');
-      lines.push('The following articles or filings have ALREADY been used as evidence for an opportunity in a previous session. You MUST NOT use any of them as the sourceArticleTitle for ANY opportunity in this response — regardless of the report title, angle, scope, or vertical. This rule blocks the SOURCE ARTICLE ITSELF, not just the title it previously generated. WRONG: using "Ondas Inc. EX-99.1" as a Defense Electronics report after it already anchored a Defense Procurement report — same article, different angle, still prohibited. WRONG: using "AIR PRODUCTS 10-Q" for a Specialty Chemicals for Electronics report after it anchored a Specialty Chemicals Demand report. The filing is exhausted. Find a different article. This rule has NO exceptions — signal strength, investment size, and relevance do NOT override it:');
+      lines.push('The following articles or filings have ALREADY been used as evidence for an opportunity in a previous session. You MUST NOT use any of them as the primary source for ANY opportunity in this response — regardless of the report title, angle, scope, or vertical. This rule blocks the SOURCE ARTICLE ITSELF, not just the title it previously generated. WRONG: using "Ondas Inc. EX-99.1" as a Defense Electronics report after it already anchored a Defense Procurement report — same article, different angle, still prohibited. WRONG: using "AIR PRODUCTS 10-Q" for a Specialty Chemicals for Electronics report after it anchored a Specialty Chemicals Demand report. The filing is exhausted. Find a different article. This rule has NO exceptions — signal strength, investment size, and relevance do NOT override it:');
       usedAnchors.forEach(a => lines.push(`  - ${a}`));
-      lines.push('Violating this rule produces duplicate intelligence with zero value to Kaiso. The signal pool reliably contains at least 8 to 10 worthwhile fresh opportunities — find them.');
+      lines.push('Omit unsupported opportunities, even if this leaves fewer than ten.');
     }
 
     lines.push('');
-    lines.push('Every slot used on a repeated theme is a slot not used on fresh intelligence. When a known theme and a genuinely new theme are both viable, always prefer the new one. Target 10 opportunities and never return fewer than 8. Do not pad with recycled or weak themes to hit a number: 8 strong, genuinely novel opportunities beat 10 with filler.');
+    lines.push('Every slot used on a repeated theme is a slot not used on fresh intelligence. When a known theme and a genuinely new theme are both viable, always prefer the new one. Return only supported opportunities. Do not pad with recycled or weak themes to hit a number: 8 strong, genuinely novel opportunities beat 10 with filler.');
 
     return lines.join('\n');
   })();
@@ -756,7 +766,7 @@ export async function analyzeNews(
   const prompt = `You are a senior market intelligence analyst at Kaiso Research, a global B2B syndicated market research firm.
 
 YOUR TASK:
-Analyze the news articles below and identify the TOP 10 most commercially valuable market keyword opportunities that Kaiso's research team should investigate for new syndicated report publication.
+Analyze the news articles below and identify up to 10 commercially valuable market keyword opportunities that Kaiso's research team should investigate for new syndicated report publication.
 
 KAISO BUSINESS CONTEXT:
 - Kaiso publishes B2B syndicated market research reports priced $3,000-$5,000 each
@@ -803,7 +813,7 @@ COMPOSITE: commercialViabilityScore = round(Q*0.20 + C*0.20 + D*0.15 + S*0.15 + 
 INCLUSION GATE: Include an opportunity only if its commercialViabilityScore composite is 6 or higher. Do NOT inflate individual criterion scores to clear this gate — score each honestly and let the composite fall where it lands. Separately, exclude any opportunity scoring below 5 on Quantifiability or Buyer Willingness; those two are non-negotiable for a sellable report.
 
 GROUNDING — MANDATORY, NO FABRICATION:
-Every opportunity MUST trace to a specific signal in the EDGAR or RSS data provided below. Do NOT invent companies, filings, funding rounds, regulations, partnerships, or statistics that are not present in the input. sourceArticleTitle and contributingSignals must be copied from the provided signals, not paraphrased or imagined. Estimated figures such as CAGR must be directional and anchored to drivers visible in the signals — never fabricate precise market sizes, dollar values, or growth rates. If a strong-looking opportunity cannot be grounded in the supplied signals, leave it out.
+Every opportunity MUST trace to a specific signal in the EDGAR or RSS data provided below. Do NOT invent companies, filings, funding rounds, regulations, partnerships, or statistics that are not present in the input. evidenceId and contributingSignals must be copied from the provided signals, not paraphrased or imagined. Estimated figures such as CAGR must be directional and anchored to drivers visible in the signals — never fabricate precise market sizes, dollar values, or growth rates. If a strong-looking opportunity cannot be grounded in the supplied signals, leave it out.
 
 SCORING DISCIPLINE — CRITICAL FOR RANKING QUALITY:
 These six scores rank the opportunities for a $4,000+ commissioning decision, so they MUST discriminate, not cluster.
@@ -833,9 +843,7 @@ FOR EACH OPPORTUNITY RETURN EXACTLY THESE FIELDS:
 - sentimentPolarity: "Bullish" (positive momentum), "Bearish" (contraction/risk), or "Neutral"
 - marketExecutionWindow: "Immediate (0-3M)" (publish now, hot topic), "Strategic (6-12M)" (building momentum), or "Long-term (1Y+)" (early signal)
 - primaryStakeholder: The single most likely report buyer persona (e.g. "EV Battery Procurement Heads at Tier-1 Automotive OEMs")
-- sourceArticleTitle: Title of the primary article that triggered this signal
-- sourceArticleUrl: URL of that primary article
-- sourceName: Name of the publication (e.g. "Reuters", "Financial Times")
+- evidenceId: Copy the exact primary source evidenceId from this run (e.g. A0 or F0).
 - commercialViabilityScore: Integer 1-10. Weighted composite of the six commercial filter scores. Formula: round((quantifiabilityScore*0.20 + cagrViabilityScore*0.20 + competitiveDensityScore*0.15 + segmentabilityScore*0.15 + buyerWillingnessScore*0.20 + seoSearchabilityScore*0.10))
 - quantifiabilityScore: Integer 1-10. Can this market be assigned a credible dollar value?
 - cagrViabilityScore: Integer 1-10. Is 8-10%+ CAGR narratively supportable?
@@ -871,9 +879,9 @@ For each opportunity, classify the primary signal type driving it. Use exactly o
 
 Signal type weight for ranking: Regulatory > VC/PE Funding > Patent Filing > Trade Publication > General News. When two opportunities have equal commercialViabilityScore, rank the higher signal type first.
 
-DIVERSITY RULE: Ensure opportunities span at least 5 different verticals. Do not return more than 2 opportunities from the same vertical.
+DIVERSITY RULE: Aim for five verticals only where supported by the evidence. Do not return more than 2 opportunities from the same vertical.
 ${memorySuppressBlock ? `\n${memorySuppressBlock}\n` : ''}
-PRIORITY 1 DATA — EDGAR REGULATORY FILINGS (Start here. These drive your primary opportunity identification.)
+PRIORITY 1 DATA — FILINGS, PROCUREMENT, PATENTS AND HIRING SIGNALS (Start here. These drive your primary opportunity identification.)
 ${cleanedEdgar.length > 0 ? JSON.stringify(cleanedEdgar, null, 2) : "(No EDGAR signals available this cycle)"}
 
 ---
@@ -883,7 +891,7 @@ ${JSON.stringify(cleanedArticles, null, 2)}
 
 OUTPUT SANITY CHECK — TITLE COHERENCE: Before finalizing each title, run two checks and fix any failure before output. (1) GEOGRAPHY: your geographic modifier must not contradict your report geography — if report geography is a specific country, the modifier MUST be that country, not "Global." (2) SINGLE MARKET: the Core Subject must name ONE market. If it joins two DISTINCT markets with "and", "&", or "/" (e.g. "AI Chip Investment and Manufacturing", "Pharmaceutical Quality Control and Generic Drug"), keep only the single market with the strongest buyer demand and drop the other. Exception: an "and" describing ONE market's natural scope (e.g. "Engine and Component MRO") is fine — split only genuinely separate markets. If you detect either failure, resolve it before output.
 
-IMPORTANT: Return a JSON array of 8 to 10 objects, strongest first. Prioritise quality and novelty over hitting a specific count — never pad with weak or recycled opportunities, and never return fewer than 8. No explanation text. No markdown formatting. Pure valid JSON array only.`;
+IMPORTANT: Return a JSON array of up to 10 objects (return [] if no evidence qualifies), strongest first. Prioritise quality and novelty over hitting a specific count — never pad with weak or recycled opportunities. No explanation text. No markdown formatting. Pure valid JSON array only.`;
 
   try {
     const runAnalysisOnce = (analysisModel: string) =>
@@ -922,9 +930,7 @@ IMPORTANT: Return a JSON array of 8 to 10 objects, strongest first. Prioritise q
               sentimentPolarity: { type: Type.STRING },
               marketExecutionWindow: { type: Type.STRING },
               primaryStakeholder: { type: Type.STRING },
-              sourceArticleTitle: { type: Type.STRING },
-              sourceArticleUrl: { type: Type.STRING },
-              sourceName: { type: Type.STRING },
+              evidenceId: { type: Type.STRING },
               commercialViabilityScore: { type: Type.INTEGER },
               quantifiabilityScore: { type: Type.INTEGER },
               cagrViabilityScore: { type: Type.INTEGER },
@@ -941,7 +947,7 @@ IMPORTANT: Return a JSON array of 8 to 10 objects, strongest first. Prioritise q
               recommendedReportGeography: { type: Type.STRING },
             },
             required: [
-              "reportTitle", "marketKeyword", "vertical", "rationale", "trigger",
+              "reportTitle", "marketKeyword", "vertical", "rationale", "trigger", "evidenceId",
               "confidenceScore",
               // thematicCluster drives dedup grouping; omitting it forces the
               // "Emerging Markets" fallback that caused historical dedup collapse.
@@ -1028,31 +1034,8 @@ IMPORTANT: Return a JSON array of 8 to 10 objects, strongest first. Prioritise q
       }
     }
 
-    // ── POST-PARSE ASSERTION ────────────────────────────────────────────────
-    // We ask Gemini for 10 so dedup has a 2-slot buffer. Gemini reliably
-    // returns 8-10 — it does not guarantee exactly 10. So we assert on the
-    // minimum acceptable floor (8), not on the request count (10).
-    // If dedup then merges some of those 8-10 down below 8, the orchestrator's
-    // DEDUP_COLLAPSE warning fires separately. Asserting on 10 here was causing
-    // every 8- or 9-result response to throw and return [], producing the
-    // "No Strategic Opportunities Identified" regression.
-    console.log(`[Gemini] Parsed ${parsed.length} opportunities from response`);
-    if (parsed.length < 8) {
-      console.error(
-        `[Gemini] UNDER-COUNT: received ${parsed.length}/8 minimum opportunities. ` +
-        `Input sizes — articles: ${cleanedArticles.length}, EDGAR: ${cleanedEdgar.length}, ` +
-        `suppressed titles: ${recentlySurfaced.length}. ` +
-        `This usually means the data pipeline was too sparse for Gemini to ` +
-        `fill the minimum slots, or suppression acted as a hard filter.`
-      );
-      throw new Error(
-        `[Gemini] Safety floor violation: model returned ${parsed.length} opportunities, minimum is 8. ` +
-        `Check pipeline data volume (articles: ${cleanedArticles.length}, EDGAR: ${cleanedEdgar.length}).`
-      );
-    }
-    // ── END POST-PARSE ASSERTION ────────────────────────────────────────────
-
-        return parsed.slice(0, 10).map((item: any, index: number) => ({
+    return resolveEvidence(parsed, [...cleanedArticles, ...cleanedEdgar])
+      .slice(0, 10).map(({ item, evidence }, index: number) => ({
       id: `sig-${Date.now()}-${index}`,
       reportTitle: String(item.reportTitle || "Untitled Market Opportunity"),
       marketKeyword: String(item.marketKeyword || "").toLowerCase().slice(0, 100),
@@ -1073,10 +1056,7 @@ IMPORTANT: Return a JSON array of 8 to 10 objects, strongest first. Prioritise q
       marketExecutionWindow: (['Immediate (0-3M)', 'Strategic (6-12M)', 'Long-term (1Y+)'].includes(item.marketExecutionWindow)
         ? item.marketExecutionWindow : 'Strategic (6-12M)') as any,
       primaryStakeholder: String(item.primaryStakeholder || ""),
-      sourceArticleTitle: String(item.sourceArticleTitle || ""),
-      sourceArticleUrl: String(item.sourceArticleUrl || ""),
-      sourceArticleTimestamp: Date.now(),
-      sourceName: String(item.sourceName || ""),
+      ...evidence,
       commercialViabilityScore: typeof item.commercialViabilityScore === 'number' ? Math.min(10, Math.max(1, Math.round(item.commercialViabilityScore))) : 5,
       quantifiabilityScore: typeof item.quantifiabilityScore === 'number' ? Math.min(10, Math.max(1, Math.round(item.quantifiabilityScore))) : 5,
       cagrViabilityScore: typeof item.cagrViabilityScore === 'number' ? Math.min(10, Math.max(1, Math.round(item.cagrViabilityScore))) : 5,
@@ -1095,7 +1075,8 @@ IMPORTANT: Return a JSON array of 8 to 10 objects, strongest first. Prioritise q
 
   } catch (err) {
     console.error("[Gemini] analyzeNews failed:", formatGeminiServiceError(err));
-    return [];
+    if (err instanceof EvidenceError) throw err;
+    throw new EvidenceError('AI analysis failed. Please retry when the model is available.');
   }
 }
 

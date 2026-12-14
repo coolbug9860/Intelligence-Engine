@@ -7,16 +7,14 @@
  * OUTPUT:
  *   actionVerdict   — 'PUBLISH NOW' | 'MONITOR' | 'PASS'
  *   actionReason    — one plain-English sentence explaining the verdict
- *   actionScore     — 0–100 composite score used to derive verdict
+ *   actionScore     — 0–100 ranking score within a verdict
  *   actionUrgency   — 'HIGH' | 'MEDIUM' | 'LOW'
  *
  * DECISION LOGIC:
  *
  *  PUBLISH NOW  — All three green lights:
  *    1. Whitespace: CONFIRMED_GAP or PARTIAL_COVERAGE (not COMMODITISED)
- *    2. Trend: not DECLINING. RISING/STABLE confirm demand; UNKNOWN/unavailable is
- *       allowed through because Google Trends is unreliable on cloud IPs and a
- *       confirmed decline is already caught by the PASS veto below.
+ *    2. A positive, measured RISING or STABLE trend.
  *    3. Opportunity score ≥ 68 (commercial-viability bar; see PUBLISH_SCORE_THRESHOLD)
  *
  *  PASS  — Any one hard veto:
@@ -159,31 +157,21 @@ function computeVerdict(
 
   // ── PUBLISH NOW ─────────────────────────────────────────────────────────
   const wsGreen  = ws === 'CONFIRMED_GAP' || ws === 'PARTIAL_COVERAGE';
-  // No explicit trend gate here. A DECLINING trend is already a hard veto above
-  // (→ PASS), so by this point the trend is RISING, STABLE, UNKNOWN, or null —
-  // none of which should block PUBLISH NOW. We intentionally do NOT require a
-  // positive trend: Google Trends is blocked/rate-limited on cloud IPs (Render)
-  // and returns UNKNOWN most of the time, so demoting on UNKNOWN was hiding genuine
-  // Confirmed-Gap opportunities for an infrastructure reason, not a market one.
-  // The PUBLISH NOW reason still says "trend data unavailable" when applicable, so
-  // the reviewer knows the trend is unverified.
+  // Missing trends leave the opportunity available for review.
   const scoreOk  = oppScore >= PUBLISH_SCORE_THRESHOLD;
 
-  if (wsGreen && scoreOk) {
+  const hasDemand = (trend === 'RISING' || trend === 'STABLE') &&
+    Number.isFinite(s.trendScore) && s.trendScore > 0 && s.trendScore <= 100;
+  if (wsGreen && scoreOk && hasDemand) {
     const competitorCount = s.whiteSpaceCompetitors?.length ?? 0;
-    const wsPhrase =
-      ws === 'CONFIRMED_GAP'
-        ? 'no major publishers have this title'
-        : `only ${competitorCount} competing publisher${competitorCount === 1 ? '' : 's'} cover this niche`;
+    const wsPhrase = `the search found ${competitorCount} matching competing publisher${competitorCount === 1 ? '' : 's'}`;
     const trendPhrase =
       trend === 'RISING'
         ? `search interest is rising (${s.trendScore ?? '—'})`
-        : trend === 'STABLE'
-        ? 'search interest is stable'
-        : 'trend data unavailable';
+        : 'search interest is stable';
     return {
       verdict: 'PUBLISH NOW',
-      reason: `First-mover conditions met — ${wsPhrase}, ${trendPhrase}, and opportunity score is ${oppScore}.`,
+      reason: `Evidence thresholds met — ${wsPhrase}, ${trendPhrase}, and opportunity score is ${oppScore}.`,
     };
   }
 
@@ -191,14 +179,14 @@ function computeVerdict(
   const monitorReasons: string[] = [];
 
   if (!wsGreen) {
-    if (ws === 'UNKNOWN') monitorReasons.push('competitor coverage could not be verified');
+    if (!ws || ws === 'UNKNOWN') monitorReasons.push('competitor coverage could not be verified');
     else monitorReasons.push('partial competitor coverage detected');
   }
   if (!scoreOk) {
     monitorReasons.push(`opportunity score of ${oppScore} is below the publish threshold of ${PUBLISH_SCORE_THRESHOLD}`);
   }
-  if (trend === 'UNKNOWN' || trend == null) {
-    monitorReasons.push('trend direction is unclear');
+  if (!hasDemand) {
+    monitorReasons.push('search demand is unverified');
   }
 
   const reason =

@@ -371,9 +371,7 @@ export interface WhiteSpaceFields {
 /**
  * R2.1–2.4 / R6.1–6.4 / Properties 1 & 2 — map Competitor_Count to the
  * Opportunity_Class partition and a deterministic in-band White_Space_Score:
- * 0 → GREEN (85), 1–2 → YELLOW (55), 3–6 → RED "crowded" (25), ≥7 → RED
- * "commoditised" (decays below 25). Strong report signals nudge confidence in a
- * RED call downward but never cross a band boundary.
+ * Default domain counts: 0-2 green, 3-5 yellow, 6+ red.
  */
 export function applyRubric(
   competitorCount: number,
@@ -408,7 +406,7 @@ export function buildGapReason(count: number, signals: SerpSignalType[]): string
 
 /** Opportunity_Class → whiteSpaceStatus (R10.2–10.5) and display label. */
 const STATUS_LABEL: Record<WhiteSpaceFields['whiteSpaceStatus'], string> = {
-  CONFIRMED_GAP: '🟢 Confirmed Gap',
+  CONFIRMED_GAP: '🟢 Low observed competition',
   PARTIAL_COVERAGE: '🟡 Partial Coverage',
   COMMODITISED: '🔴 Commoditised',
   UNKNOWN: '⚪ Unknown',
@@ -575,7 +573,7 @@ export class FileResultCache implements ResultCache {
 
   get(key: string, now: number, refreshWindowMs: number): CachedClassification | null {
     this.load();
-    const entry = this.store.get(key);
+    const entry = this.store.get('evidence-v2:' + key);
     if (!entry) return null;
     if (now - entry.timestamp > refreshWindowMs) return null; // stale → miss (R8.4)
     return entry;
@@ -583,7 +581,7 @@ export class FileResultCache implements ResultCache {
 
   set(key: string, value: CachedClassification, now: number): void {
     this.load();
-    this.store.set(key, { ...value, timestamp: now }); // current timestamp (R8.3)
+    this.store.set('evidence-v2:' + key, { ...value, timestamp: now }); // current timestamp (R8.3)
   }
 
   async flush(): Promise<void> {
@@ -631,12 +629,17 @@ function applyFields(
   fields: WhiteSpaceFields,
   cached: boolean,
 ): ReportSuggestion {
-  return { ...suggestion, ...fields, whiteSpaceSerpCached: cached };
+  return {
+    ...suggestion,
+    whiteSpaceScore: undefined, whiteSpaceLabel: undefined, whiteSpaceCompetitors: undefined,
+    whiteSpaceGapReason: undefined, whiteSpaceSignals: undefined, opportunityClass: undefined,
+    ...fields, whiteSpaceSerpCached: cached,
+  };
 }
 
 /** UNKNOWN fields — used for empty keyword, absent credential, budget exhausted,
  * provider failure, and unexpected errors. */
-const UNKNOWN_FIELDS: WhiteSpaceFields = { whiteSpaceStatus: 'UNKNOWN' };
+const UNKNOWN_FIELDS: WhiteSpaceFields = { whiteSpaceStatus: 'UNKNOWN', whiteSpaceLabel: 'Coverage unverified' };
 
 async function runDetection(
   suggestions: ReportSuggestion[],
@@ -689,7 +692,25 @@ async function runDetection(
 
       try {
         const response = await provider.search(keyword);
-        const extraction = extractSignals(response, keyword, rubric);
+        // A missing or off-topic result set cannot establish low competition.
+        // Require three independent, on-topic domains before applying the rubric.
+        const relevant = (r: SerpOrganicResult) => {
+          const domain = extractDomain(r.link);
+          return /^https?:\/\//i.test(r.link) && !!domain && !isOwnDomain(domain, rubric)
+            && titleMatchesKeyword(r.title, keyword);
+        };
+        const organic = response.organic.filter(relevant);
+        const ads = response.ads.filter(relevant);
+        const sampled = new Set([...organic, ...ads].map(r => extractDomain(r.link).replace(/^www\./, '')));
+        if (sampled.size < 3) {
+          attempts.set(keyword, { fields: UNKNOWN_FIELDS, cached: false });
+          out.push(applyFields(suggestion, UNKNOWN_FIELDS, false));
+          continue;
+        }
+        const extraction = extractSignals({
+          keyword, organic, ads,
+          aiOverviewSources: response.aiOverviewSources.filter(d => sampled.has(d)),
+        }, keyword, rubric);
         const { count, domains } = countCompetitors(extraction, rubric);
         const classification = applyRubric(count, extraction.signalTypesPresent, rubric);
         console.info(
@@ -734,7 +755,7 @@ export async function enrichWithWhiteSpaceDetection(
   try {
     return await runDetection(suggestions, resolveDeps(deps));
   } catch (err) {
-    console.error('[WhiteSpace] Detection aborted; returning input unchanged.', err);
-    return suggestions;
+    console.error('[WhiteSpace] Detection aborted.', err);
+    return suggestions.map(s => applyFields(s, UNKNOWN_FIELDS, false));
   }
 }

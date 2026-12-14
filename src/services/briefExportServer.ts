@@ -344,6 +344,15 @@ export async function generateBriefDocxBuffer(
   const numberingConfig = buildNumberingConfig(blocks);
   const coverChildren   = buildCoverPage(suggestion);
   const bodyChildren    = buildBody(blocks);
+  if (suggestion.sourceArticleUrl && Number.isFinite(suggestion.sourceArticleTimestamp)) {
+    const date = new Date(suggestion.sourceArticleTimestamp).toISOString().slice(0, 10);
+    bodyChildren.push(
+      new Paragraph({ text: 'Primary source', style: 'Heading1' }),
+      new Paragraph({ text: suggestion.sourceArticleTitle || '' }),
+      new Paragraph({ text: [suggestion.sourceName, date].filter(Boolean).join(' · ') }),
+      new Paragraph({ text: suggestion.sourceArticleUrl }),
+    );
+  }
 
   const doc = new Document({
     numbering: { config: numberingConfig },

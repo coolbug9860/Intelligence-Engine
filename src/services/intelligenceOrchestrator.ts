@@ -128,6 +128,7 @@ export interface PipelineDiagnostics {
 }
 
 export interface IntelligenceState {
+  newsFeed?: RSSArticle[];
 
   // Raw AI outputs before heavy processing
   rawSignals: ReportSuggestion[];
@@ -191,7 +192,7 @@ export async function runIntelligencePipeline(
     const response = await fetch('/api/intelligence/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${sessionStorage.getItem('kaiso_auth_token') ?? ''}` },
-      body: JSON.stringify({ articles, watchlistTitles, previousMemory })
+      body: JSON.stringify({ watchlistTitles, previousMemory })
     });
     if (!response.ok) {
       const err = await response.json();
@@ -284,7 +285,7 @@ export async function runIntelligencePipeline(
   // that we drop below 8, log a warning — it means Gemini produced several
   // near-identical opportunities despite the diversity rule, which points to
   // a sparse or highly concentrated signal batch worth investigating.
-  if (deduplicatedSignals.length < 8) {
+  if (deduplicatedSignals.length < 8 && deduplicatedSignals.length < temporallyGroundedSignals.length) {
     console.warn(
       `[Dedup] Portfolio collapsed to ${deduplicatedSignals.length} after deduplication ` +
       `(started with ${temporallyGroundedSignals.length}). ` +

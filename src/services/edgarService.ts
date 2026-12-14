@@ -262,7 +262,7 @@ function parseEdgarHit(
 
     const companyName: string = src.entity_name ?? src.display_names?.[0] ?? 'Unknown Company';
     const filingType: string = src.file_type ?? src.form_type ?? 'Filing';
-    const filingDate: string = src.period_of_report ?? src.file_date ?? '';
+    const filingDate: string = src.file_date ?? '';
 
     // Build a human-readable viewer URL
     // Priority 1: direct filing index page (requires CIK + accession)

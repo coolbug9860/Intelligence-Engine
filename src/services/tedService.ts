@@ -136,7 +136,7 @@ function normalizeDate(raw: string): string {
   const ymd = /^(\d{4})(\d{2})(\d{2})$/.exec(raw);
   if (ymd) return `${ymd[1]}-${ymd[2]}-${ymd[3]}T00:00:00.000Z`;
   const parsed = Date.parse(raw);
-  return Number.isNaN(parsed) ? new Date().toISOString() : new Date(parsed).toISOString();
+  return Number.isNaN(parsed) ? '' : new Date(parsed).toISOString();
 }
 
 /** Map one TED notice to an IngestionRecord; null when essential fields are absent. */
@@ -153,6 +153,8 @@ function parseNotice(notice: any): IngestionRecord | null {
       findFirstUrl(notice?.links) ??
       `https://ted.europa.eu/en/notice/-/detail/${encodeURIComponent(externalId)}`;
 
+    const published = normalizeDate(pdRaw);
+    if (!published) return null;
     return {
       source_system: 'EU_TED',
       content_type: 'procurement_notice',
@@ -161,7 +163,7 @@ function parseNotice(notice: any): IngestionRecord | null {
       abstract,
       source_url: url,
       full_text_url: url,
-      tracking_timestamp: pdRaw ? normalizeDate(pdRaw) : new Date().toISOString(),
+      tracking_timestamp: published,
       external_id: externalId,
       vertical_hint: null,
       language: 'en',
