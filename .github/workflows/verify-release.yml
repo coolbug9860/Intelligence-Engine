@@ -1,0 +1,26 @@
+name: Verify Render release 5.1
+on:
+  push:
+    branches: [verify/render-5-1]
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Confirm live HTML and client bundle
+        run: |
+          set -eu
+          base=https://intelligence-engine.onrender.com
+          for i in 1 2 3; do
+            if curl -fsS --max-time 65 "$base/" -o /tmp/release.html && grep -Fq 'Operating System v5.1' /tmp/release.html; then
+              asset=$(grep -oE '/assets/index-[A-Za-z0-9_-]+\.js' /tmp/release.html | head -1)
+              if [ -n "$asset" ] && curl -fsS --max-time 15 "$base$asset" -o /tmp/app.js && grep -Fq 'VERSION 5.1' /tmp/app.js; then
+                echo "Verified live release 5.1 HTML and login bundle"
+                exit 0
+              fi
+            fi
+            echo "Release not confirmed on attempt $i"
+            sleep 10
+          done
+          exit 1
