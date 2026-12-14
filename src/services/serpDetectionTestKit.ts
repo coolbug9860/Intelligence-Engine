@@ -67,7 +67,14 @@ export const competitorResult = (domain: string): SerpOrganicResult => ({
 
 export const responseWithCompetitors = (keyword: string, domains: string[]): SerpResponse => ({
   keyword,
-  organic: domains.map(competitorResult),
+  organic: [
+    ...domains.map(domain => ({ ...competitorResult(domain), title: keyword + ' Market Size Report' })),
+    // Provide a realistic sample of on-topic, non-commercial results as controls.
+    ...[1, 2, 3].map(i => ({
+      title: keyword + ' research', domain: 'institute' + i + '.gov',
+      link: 'https://institute' + i + '.gov/data',
+    })),
+  ],
   ads: [],
   aiOverviewSources: [],
 });

@@ -452,6 +452,7 @@ function parseExchangeDocument(doc: any): IngestionRecord | null {
       if (iso) break;
     }
 
+    if (!iso) return null;
     const docdb = `${country}.${docNumber}.${kind}`;
     return {
       source_system: 'EU_EPO',
@@ -461,7 +462,7 @@ function parseExchangeDocument(doc: any): IngestionRecord | null {
       abstract: abstract.slice(0, MAX_EXCERPT_LENGTH),
       source_url: `https://worldwide.espacenet.com/publicationDetails/biblio?CC=${country}&NR=${docNumber}&KC=${kind}`,
       full_text_url: `https://ops.epo.org/3.2/rest-services/published-data/publication/docdb/${docdb}/description`,
-      tracking_timestamp: iso ?? new Date().toISOString(),
+      tracking_timestamp: iso,
       external_id: externalId,
       vertical_hint: null,
       language,

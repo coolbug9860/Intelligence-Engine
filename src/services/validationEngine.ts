@@ -41,9 +41,7 @@ export function validateSuggestion(suggestion: ReportSuggestion): ReportSuggesti
   // If the article is > 10 days old, clip the execution window to Strategic.
   const now = Date.now();
   const ageDays = (now - suggestion.sourceArticleTimestamp) / (1000 * 60 * 60 * 24);
-  if (ageDays > 10 && suggestion.marketExecutionWindow === 'Immediate (0-3M)') {
-    // This is a logic flag, handled in metadata for UI.
-  }
+  const staleImmediate = ageDays > 10 && suggestion.marketExecutionWindow === 'Immediate (0-3M)';
 
   // Rule 6: Source Domain Spoof Protection (Hardening Point 7)
   // Verifying domain match in source article URL (simulated logic for pipeline)
@@ -53,6 +51,7 @@ export function validateSuggestion(suggestion: ReportSuggestion): ReportSuggesti
 
   return {
     ...suggestion,
+    marketExecutionWindow: staleImmediate ? 'Strategic (6-12M)' : suggestion.marketExecutionWindow,
     confidenceScore: adjustedConfidence,
     sourceDomainMatch,
     isLogicVerified: isLogicVerified && !hasBrokenChain

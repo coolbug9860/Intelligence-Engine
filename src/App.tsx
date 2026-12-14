@@ -29,7 +29,6 @@ import { StrategicTelemetryFeed } from './components/StrategicTelemetryFeed';
 import { IntelligenceProfile } from './components/IntelligenceProfile';
 import { LoginScreen } from './components/LoginScreen';
 import { RSSArticle, ReportSuggestion, Vertical, VERTICALS } from './types';
-import { fetchAllFeeds } from './services/rssService';
 import { analyzeNews } from './services/geminiService';
 import { runIntelligencePipeline, IntelligenceState } from './services/intelligenceOrchestrator';
 
@@ -74,7 +73,7 @@ export default function App() {
   const [showGeoOnly, setShowGeoOnly] = useState(false);
   const [hasStarted, setHasStarted] = useState(false);
 
-  const [timeWindow, setTimeWindow] = useState<number>(48);
+  const timeWindow = 48;
   const [showHelp, setShowHelp] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     return sessionStorage.getItem('kaiso_auth_token') !== null;
@@ -115,31 +114,13 @@ return () => {};
     setLoading(true);
     setErrorMessage(null);
     setStatus('INGESTING GLOBAL DATA...');
-    setSuggestions([]);
     try {
-      // Fetch news for analytics context (Gemini needs a decent window)
-      const news = await fetchAllFeeds(168);
-      setArticles(news);
-      
-      if (news.length === 0) {
-        setStatus('SIGNAL STREAM RECALIBRATING...');
-        
-        // Attempt deep-retry with expanded parameters
-        const retryNews = await fetchAllFeeds(336); 
-        if (retryNews.length > 0) {
-          setArticles(retryNews);
-        } else {
-          setStatus('NEXUS REVERSION ACTIVE');
-          setErrorMessage('INGESTION ADAPTATION: Upstream feeds are saturated. The engine is currently using nexus-cached signals to maintain operational integrity.');
-          return;
-        }
-      }
-
       setAnalyzing(true);
-      setStatus(`MAPPING ${news.length} SIGNALS...`);
-      // Pass validated titles as few-shot quality anchors
+      setStatus('CHECKING LIVE SOURCES...');
       const qualityAnchors = Object.values(watchlistTitles || {}) as string[];
-      const intelligenceState = await runIntelligencePipeline(news, qualityAnchors, pipelineData?.memoryState);
+      const intelligenceState = await runIntelligencePipeline([], qualityAnchors, pipelineData?.memoryState);
+      const news = intelligenceState.newsFeed ?? [];
+      setArticles(news);
       setPipelineData(intelligenceState);
       // Persist memoryState so suppression survives page refreshes.
       // We store only memoryState (not the full state) to stay within
@@ -152,10 +133,9 @@ return () => {};
       const analyses = intelligenceState.curatedPortfolio;
       setSuggestions(analyses);
       
-      if (analyses.length === 0 && news.length > 0) {
-        setErrorMessage('INGESTION OK // FILTER ACTIVE: No signals met the high-fidelity threshold (7.0+) for strategic report mapping.');
+      if (!news.length) {
+        setErrorMessage('No live news available. This run used other sources only.');
       }
-      
       setStatus(analyses.length > 0 ? 'INTELLIGENCE MAPPED' : 'NO OPPORTUNITIES IDENTIFIED');
       setTimeout(() => setStatus(''), 5000);
     } catch (err: any) {
@@ -171,7 +151,8 @@ return () => {};
       if (isQuotaError) {
         setErrorMessage('SPEND_CAP_REACHED: The Intelligence Engine has reached its operational limit. Please check your AI Studio billing settings or spend caps.');
       } else {
-        setErrorMessage(`SYSTEM FAIL: The intelligence engine encountered a runtime exception (${err.message || 'Unknown Error'}).`);
+        setErrorMessage((err.message || 'Research failed.') +
+          (suggestions.length ? ' Showing the previous successful results.' : ''));
       }
     } finally {
       setLoading(false);
@@ -188,26 +169,19 @@ return () => {};
       .sort((a, b) => b.timestamp - a.timestamp);
   }, [articles, timeWindow]);
 
+  // Only the news feed has a 48-hour window. Keep older filings and patents
+  // in the reviewed shortlist and preserve the server's verdict ordering.
   const filteredSuggestions = useMemo(() => {
-    const now = Date.now();
-    const minTimestamp = now - (timeWindow * 60 * 60 * 1000);
-
     return suggestions.filter(s => {
-      const matchTime = !s.sourceArticleTimestamp || s.sourceArticleTimestamp >= minTimestamp;
       const matchVertical = activeVerticals.includes('All') || activeVerticals.includes(s.vertical);
       const matchSearch = s.reportTitle.toLowerCase().includes(searchQuery.toLowerCase()) || 
                           s.thematicCluster.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           s.marketKeyword.toLowerCase().includes(searchQuery.toLowerCase());
       const matchWatchlist = !showWatchlistOnly || watchlist.includes(s.id);
       const matchGeo = !showGeoOnly || s.recommendedReportGeography?.startsWith('Country:');
-      return matchTime && matchVertical && matchSearch && matchWatchlist && matchGeo;
-    })
-    // Rank highest-first by the commercial ranking metric (opportunityScore,
-    // 0–100). This is the same score the pipeline ranks by; sorting here makes
-    // the visible order match it (the row previously showed confidenceScore,
-    // which is a different 0–10 metric, so the list looked unsorted).
-    .sort((a, b) => (Number(b.opportunityScore ?? 0)) - (Number(a.opportunityScore ?? 0)));
-  }, [suggestions, activeVerticals, searchQuery, showWatchlistOnly, watchlist, showGeoOnly, timeWindow]);
+      return matchVertical && matchSearch && matchWatchlist && matchGeo;
+    });
+  }, [suggestions, activeVerticals, searchQuery, showWatchlistOnly, watchlist, showGeoOnly]);
 
   const toggleVertical = (v: string) => {
     if (v === 'All') {
@@ -304,7 +278,7 @@ const handleSelectSuggestion = (s: ReportSuggestion | null) => {
               <span className="text-muted font-medium ml-2 text-[11px] tracking-widest uppercase self-center opacity-70">Intelligence OS</span>
             </h1>
             <div className="hidden lg:flex items-center gap-3 text-[10px] font-mono whitespace-nowrap text-muted border-l-2 border-brand-red pl-4">
-              SYST_ID: KR-842 // SIGNALS: {articles.length} ACTIVE // WINDOW: {timeWindow}H
+              SYST_ID: KR-842 // SIGNALS: {articles.length} ACTIVE // NEWS WINDOW: {timeWindow}H
             </div>
           </div>
 <div className="flex items-center gap-4">
@@ -420,7 +394,7 @@ const handleSelectSuggestion = (s: ReportSuggestion | null) => {
                   <div className="text-center space-y-3">
                     <div className="text-[12px] font-extrabold uppercase tracking-[0.2em] text-navy">Upstream Signal Void</div>
                     <p className="text-[10px] text-muted leading-relaxed max-w-[280px] mx-auto uppercase font-bold border-t border-slate-100 pt-3">
-                      {errorMessage || `No strategic signals identified in the ${timeWindow}H lookback window.`}
+                      {`No strategic signals identified in the ${timeWindow}H lookback window.`}
                     </p>
                   </div>
                   <div className="flex flex-col gap-3 w-full max-w-[200px]">
@@ -502,6 +476,7 @@ const handleSelectSuggestion = (s: ReportSuggestion | null) => {
               <div className="text-[9px] font-bold text-muted uppercase tracking-wider">{filteredSuggestions.length} IDENTIFIED</div>
             </div>
             
+              {errorMessage && <div role="alert" className="bg-amber-50 text-amber-900 p-3 text-sm">{errorMessage}</div>}
               <div className="flex-1 overflow-y-auto">
                 {(loading || analyzing) && (
                   <div className="flex-1 bg-white flex flex-col overflow-hidden h-full min-h-[400px]">
@@ -656,15 +631,15 @@ const handleSelectSuggestion = (s: ReportSuggestion | null) => {
                   </div>
                 )}
 
-                {hasStarted && !analyzing && filteredSuggestions.length === 0 && (
+                {hasStarted && !analyzing && !errorMessage && filteredSuggestions.length === 0 && (
                   <div className="flex flex-col items-center justify-center h-full text-muted p-12 text-center">
                     <Layers size={40} className="opacity-10 mb-4" />
                     <div className="space-y-2">
                       <p className="text-xs font-bold uppercase tracking-wider">No Strategic Opportunities Identified</p>
                       <p className="text-[10px] uppercase font-medium text-slate-600">
-                        {suggestions.length === 0 
-                          ? "The engine is currently parsing global nodes..." 
-                          : `Filter Active: No signals met the 7.0+ threshold within the ${timeWindow}H window.`}
+                        {suggestions.length === 0
+                          ? "No opportunities qualified in this run."
+                          : "No matches. Try clearing your filters."}
                       </p>
                     </div>
                   </div>
@@ -735,7 +710,7 @@ const handleSelectSuggestion = (s: ReportSuggestion | null) => {
                               )}
                             </div>
                           )}
-                          <p className="text-[11px] opacity-70 line-clamp-1 italic group-hover:text-slate-100">Anchor: {s.sourceArticleTitle}</p>
+                          <p className="text-[11px] opacity-70 line-clamp-1 italic group-hover:text-slate-100">{new Date(s.sourceArticleTimestamp).toISOString().slice(0, 10)} · {s.sourceArticleTitle}</p>
                           <div className="flex items-center gap-3 mt-1">
                             <div className="text-[9px] font-extrabold text-blue-600 group-hover:text-blue-200 uppercase">THEME: {s.thematicCluster}</div>
                           <div className={`text-[8px] font-black px-1.5 py-0.5 rounded-md uppercase tracking-tight ${s.sentimentPolarity === 'Bullish' ? 'text-green-600 bg-green-50' : s.sentimentPolarity === 'Bearish' ? 'text-brand-red bg-red-50' : 'text-slate-500 bg-slate-100'}`}>

@@ -116,7 +116,7 @@ function normalizeDate(raw: unknown): string {
     const parsed = Date.parse(raw);
     if (!Number.isNaN(parsed)) return new Date(parsed).toISOString();
   }
-  return new Date().toISOString();
+  return '';
 }
 
 /** Map one OCDS release → IngestionRecord; null when ocid or title is missing. */
@@ -134,6 +134,8 @@ function mapRelease(release: any, sourceSystem: SourceSystem, noticeBase: string
     const firstDocUrl: string | undefined = docs.find((d: any) => typeof d?.url === 'string')?.url;
     const noticeUrl = `${noticeBase}/${encodeURIComponent(ocid)}`;
 
+    const published = normalizeDate(release?.date);
+    if (!published) return null;
     return {
       source_system: sourceSystem,
       content_type: 'procurement_notice',
@@ -142,7 +144,7 @@ function mapRelease(release: any, sourceSystem: SourceSystem, noticeBase: string
       abstract,
       source_url: firstDocUrl ?? noticeUrl,
       full_text_url: firstDocUrl ?? noticeUrl,
-      tracking_timestamp: normalizeDate(release?.date),
+      tracking_timestamp: published,
       external_id: ocid,
       vertical_hint: null,
       language: 'en',

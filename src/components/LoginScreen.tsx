@@ -161,7 +161,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin }) => {
               © 2026 KAISO STRATEGIC RESEARCH OPERATING SYSTEM
             </p>
             <p className="text-[7px] font-bold text-slate-300 uppercase tracking-widest">
-              AUTHORIZED ACCESS ONLY // ASYMMETRIC ENCRYPTION ACTIVE
+              AUTHORIZED ACCESS ONLY // VERSION 5.1
             </p>
           </div>
         </div>

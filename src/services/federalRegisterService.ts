@@ -136,7 +136,7 @@ function normalizeDate(raw: unknown): string {
     const parsed = Date.parse(raw);
     if (!Number.isNaN(parsed)) return new Date(parsed).toISOString();
   }
-  return new Date().toISOString();
+  return '';
 }
 
 function buildUrl(apiKey: string, now: Date): string {
@@ -165,6 +165,8 @@ function parseDocument(doc: any): IngestionRecord | null {
     const sourceUrl: string = doc?.html_url ?? `https://www.federalregister.gov/documents/${externalId}`;
     const fullTextUrl: string = doc?.raw_text_url ?? doc?.full_text_xml_url ?? sourceUrl;
 
+    const published = normalizeDate(doc?.publication_date);
+    if (!published) return null;
     return {
       source_system: 'US_FEDERAL_REGISTER',
       content_type: 'regulatory_filing',
@@ -173,7 +175,7 @@ function parseDocument(doc: any): IngestionRecord | null {
       abstract,
       source_url: sourceUrl,
       full_text_url: fullTextUrl,
-      tracking_timestamp: normalizeDate(doc?.publication_date),
+      tracking_timestamp: published,
       external_id: externalId,
       vertical_hint: null,
       language: 'en',
